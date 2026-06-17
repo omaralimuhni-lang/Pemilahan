@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pemilahan Sampah Dashboard</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- React & ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Babel untuk menerjemahkan JSX di browser -->
+  <script src="https://unpkg.com/@babel/standalone@7.23.9/babel.min.js"></script>
+
+  <style>
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideInRight {
+      from { opacity: 0; transform: translateX(20px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.3s ease-out forwards;
+    }
+    .animate-slide-in {
+      animation: slideInRight 0.3s ease-out forwards;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-[#e0f7eb] via-[#f0f9f4] to-[#eef5f9]">
+
+  <div id="root"></div>
+
+  <script type="text/babel" data-type="module">
+    const { useState, useEffect } = React;
+
+    // === PENTING: GANTI DENGAN URL WEB APP GOOGLE APPS SCRIPT ANDA ===
+    const SCRIPT_URL = 'TARUH_URL_APPS_SCRIPT_ANDA_DISINI';
+
+    function App() {
+      const today = new Date().toISOString().split('T')[0];
+      
+      const [formData, setFormData] = useState({
+        tanggal: today,
+        namaPelapor: '',
+        noTelpPelapor: '',
+        petugas: '',
+        rt: '',
+        rw: '',
+        namaKk: '',
+        namaKegiatan: '',
+        jenisSampah: '',
+        berat: '',
+      });
+
+      const [stats, setStats] = useState({
+        total: 0, totalKK: 0, organikKomposting: 0, organikMagot: 0, organikLosida: 0,
+        organikBiopori: 0, organikBioreaktor: 0, organikTeba: 0, anorganik: 0,
+        b3: 0, residu: 0
+      });
+
+      const [feed, setFeed] = useState([]);
+      const [isLoading, setIsLoading] = useState(false);
+      const [isFetching, setIsFetching] = useState(true);
+      
+      // State untuk Notifikasi (Toast)
+      const [toast, setToast] = useState({ show: false, message: '', type: 'info' });
+
+      const showToast = (message, type = 'info') => {
+        setToast({ show: true, message, type });
+        setTimeout(() => setToast({ show: false, message: '', type: 'info' }), 4000);
+      };
+
+      const formatWeight = (val) => {
+        const num = parseFloat(val);
+        return isNaN(num) ? 0 : Math.round(num * 10) / 10;
+      };
+
+      // Load Data Awal
+      useEffect(() => {
+        if (SCRIPT_URL && SCRIPT_URL !== 'TARUH_URL_APPS_SCRIPT_ANDA_DISINI') {
+          fetch(SCRIPT_URL)
+            .then(res => res.json())
+            .then(data => {
+              if(data.error) throw new Error(data.error);
+              setStats(data.stats);
+              setFeed(data.feed);
+              setIsFetching(false);
+            })
+            .catch(err => {
+              console.error(err);
+              showToast("Gagal memuat data dari server. Pastikan URL benar.", "error");
+              setIsFetching(false);
+            });
+        } else {
+          // Fallback Dummy Data jika URL belum diisi
+          setTimeout(() => {
+            setStats({
+              total: 125.5, totalKK: 42, organikKomposting: 45.0, organikMagot: 20.5, organikLosida: 10.0,
+              organikBiopori: 5.0, organikBioreaktor: 15.0, organikTeba: 0, anorganik: 25.0, b3: 2.0, residu: 3.0
+            });
+            setFeed([
+              { name: "Budi Santoso", time: "10 mnt lalu", type: "Organik Komposting", weight: "2.5", foto: null }
+            ]);
+            setIsFetching(false);
+            showToast("Mode Uji Coba: Anda belum memasukkan SCRIPT_URL", "info");
+          }, 1000);
+        }
+      }, []);
+
+      const handleChange = (e) => {
+        const { name, value } = e.target;
+        setFormData(prev => ({ ...prev, [name]: value }));
+      };
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        
+        if (!formData.jenisSampah || !formData.berat) {
+          showToast("Mohon lengkapi jenis sampah dan berat.", "error");
+          return;
+        }
+
+        const fileInput = document.getElementById('fileUpload');
+        const file = fileInput.files[0];
+        if (!file) {
+          showToast("Mohon upload bukti foto terlebih dahulu!", "error");
+          return;
+        }
+
+        setIsLoading(true);
+
+        const reader = new FileReader();
+        reader.onload = function(event) {
+          const base64Data = event.target.result;
+          const payload = {
+            ...formData,
+            fotoBase64: base64Data,
+            fotoName: file.name
+          };
+
+          if (SCRIPT_URL && SCRIPT_URL !== 'https://script.google.com/macros/s/AKfycbyg7l7jGPQM80ORs7OApbCL_4xYIpMWp76AmxZ0rpdJAAXa_YlWJl_ve_IwLHqHK-WXuA/exec') {
+            // Fetch POST ke Google Apps Script
+            fetch(SCRIPT_URL, {
+              method: 'POST',
+              // Pakai text/plain untuk bypass preflight CORS issue di Apps Script
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(payload)
+            })
+            .then(res => res.json())
+            .then(updatedData => {
+              if(updatedData.error) throw new Error(updatedData.error);
+              setStats(updatedData.stats);
+              setFeed(updatedData.feed);
+              
+              setFormData(prev => ({
+                ...prev, namaPelapor: '', noTelpPelapor: '', namaKk: '', berat: '', jenisSampah: ''
+              }));
+              if(document.getElementById('fileUpload')) document.getElementById('fileUpload').value = '';
+              setIsLoading(false);
+              showToast("Laporan berhasil dikirim ke Google Sheets!", "success");
+            })
+            .catch(err => {
+              console.error(err);
+              showToast("Terjadi kesalahan koneksi.", "error");
+              setIsLoading(false);
+            });
+          } else {
+            // Simulasi Lokal
+            setTimeout(() => {
+              setIsLoading(false);
+              showToast("Simulasi: Laporan terkirim lokal.", "success");
+              setFeed(prev => [{
+                name: formData.namaPelapor || "Anonim", time: "Baru saja", type: formData.jenisSampah, weight: formData.berat, foto: base64Data
+              }, ...prev]);
+              setFormData(prev => ({
+                ...prev, namaPelapor: '', noTelpPelapor: '', namaKk: '', berat: '', jenisSampah: ''
+              }));
+              if(document.getElementById('fileUpload')) document.getElementById('fileUpload').value = '';
+            }, 1000);
+          }
+        };
+        
+        reader.readAsDataURL(file);
+      };
+
+      return (
+        <div className="min-h-screen p-4 md:p-8 font-sans text-gray-800 relative">
+          
+          {/* Toast Notification */}
+          {toast.show && (
+            <div className={`fixed top-6 right-6 z-50 p-4 rounded-xl shadow-lg border animate-slide-in max-w-sm ${
+              toast.type === 'error' ? 'bg-red-50 border-red-200 text-red-800' :
+              toast.type === 'success' ? 'bg-green-50 border-green-200 text-green-800' :
+              'bg-blue-50 border-blue-200 text-blue-800'
+            }`}>
+              <div className="flex items-center gap-3">
+                <i className={`fa-solid text-xl ${
+                  toast.type === 'error' ? 'fa-circle-exclamation text-red-500' :
+                  toast.type === 'success' ? 'fa-circle-check text-green-500' :
+                  'fa-circle-info text-blue-500'
+                }`}></i>
+                <p className="font-medium text-sm">{toast.message}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Header */}
+          <div className="max-w-7xl mx-auto mb-6 bg-white rounded-2xl shadow-sm p-4 flex flex-col md:flex-row items-center gap-4">
+            <div className="bg-[#e8f5e9] p-3 rounded-full shrink-0">
+              <i className="fa-solid fa-leaf text-2xl text-[#2e7d32]"></i>
+            </div>
+            <div className="text-center md:text-left">
+              <h1 className="text-xl md:text-2xl font-bold text-gray-800">Pemilahan Sampah Warga Kelurahan Cengkareng Timur</h1>
+              <div className="flex items-center justify-center md:justify-start gap-2 mt-1">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-500"></span>
+                </span>
+                <span className="text-xs font-semibold text-blue-700 tracking-wider">HOSTED ON GITHUB PAGES</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6">
+            
+            {/* Kolom Kiri: Formulir */}
+            <div className="lg:w-7/12 bg-white rounded-3xl shadow-sm p-6 md:p-8 border border-gray-100">
+              <div className="flex items-center gap-3 mb-6">
+                <i className="fa-solid fa-file-signature text-xl text-[#2e7d32]"></i>
+                <h2 className="text-xl font-bold text-gray-800">Formulir Laporan</h2>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Laporan <span className="text-red-500">*</span></label>
+                    <input type="date" name="tanggal" value={formData.tanggal} onChange={handleChange} className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Nama Pelapor <span className="text-red-500">*</span></label>
+                    <input type="text" name="namaPelapor" value={formData.namaPelapor} onChange={handleChange} placeholder="Nama Lengkap" className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">No. Telepon Pelapor <span className="text-red-500">*</span></label>
+                    <input type="tel" name="noTelpPelapor" value={formData.noTelpPelapor} onChange={handleChange} placeholder="Contoh: 08123456789" className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Petugas / Jabatan <span className="text-red-500">*</span></label>
+                    <select name="petugas" value={formData.petugas} onChange={handleChange} className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required>
+                      <option value="">-- Pilih Petugas / Jabatan --</option>
+                      <option value="Ketua/Anggota LMK">Ketua/Anggota LMK</option>
+                      <option value="Ketua RW">Ketua RW</option>
+                      <option value="Sekr/Bend/Pengurus RW">Sekr/Bend/Pengurus RW</option>
+                      <option value="Ketua RT">Ketua RT</option>
+                      <option value="Sekr/Bend/Pengurus RT">Sekr/Bend/Pengurus RT</option>
+                      <option value="FKDM">FKDM</option>
+                      <option value="Kader Dasawisma">Kader Dasawisma</option>
+                      <option value="Kader Jumantik">Kader Jumantik</option>
+                      <option value="Kader Posyandu">Kader Posyandu</option>
+                      <option value="PJLP PPSU/RPTRA">PJLP PPSU/RPTRA</option>
+                      <option value="Karang Taruna">Karang Taruna</option>
+                    </select>
+                  </div>
+
+                  <div className="flex gap-4">
+                    <div className="flex-1">
+                      <label className="block text-sm font-semibold text-gray-700 mb-1.5">RT <span className="text-red-500">*</span></label>
+                      <select name="rt" value={formData.rt} onChange={handleChange} className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required>
+                        <option value="">-- Pilih --</option>
+                        {[...Array(30)].map((_, i) => (<option key={i} value={String(i + 1).padStart(3, '0')}>{String(i + 1).padStart(3, '0')}</option>))}
+                      </select>
+                    </div>
+                    <div className="flex-1">
+                      <label className="block text-sm font-semibold text-gray-700 mb-1.5">RW <span className="text-red-500">*</span></label>
+                      <select name="rw" value={formData.rw} onChange={handleChange} className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required>
+                        <option value="">-- Pilih --</option>
+                        {[...Array(30)].map((_, i) => (<option key={i} value={String(i + 1).padStart(3, '0')}>{String(i + 1).padStart(3, '0')}</option>))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Nama Kepala Keluarga <span className="text-red-500">*</span></label>
+                    <input type="text" name="namaKk" value={formData.namaKk} onChange={handleChange} placeholder="Nama KK" className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+                  
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Nama Kegiatan <span className="text-red-500">*</span></label>
+                    <input type="text" name="namaKegiatan" value={formData.namaKegiatan} onChange={handleChange} placeholder="Pemilahan Sampah" className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Jenis Sampah <span className="text-red-500">*</span></label>
+                    <select name="jenisSampah" value={formData.jenisSampah} onChange={handleChange} className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required>
+                      <option value="">-- Pilih Jenis --</option>
+                      <option value="Organik Komposting">Organik Komposting</option>
+                      <option value="Organik Magot">Organik Magot</option>
+                      <option value="Organik Losida">Organik Losida</option>
+                      <option value="Organik Biopori">Organik Biopori</option>
+                      <option value="Organik Bioreaktor">Organik Bioreaktor</option>
+                      <option value="Organik Teba">Organik Teba</option>
+                      <option value="Anorganik">Anorganik</option>
+                      <option value="B3">B3 (Bahan Berbahaya)</option>
+                      <option value="Residu">Residu</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">Berat (Kilogram) <span className="text-red-500">*</span></label>
+                    <input type="number" step="0.1" name="berat" value={formData.berat} onChange={handleChange} placeholder="1.5" className="w-full border border-gray-200 rounded-xl px-4 py-3 bg-gray-50 focus:ring-2 focus:ring-green-500 outline-none" required />
+                  </div>
+
+                </div>
+
+                {/* Upload File */}
+                <div className="mt-4 mb-2">
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Upload Bukti Foto <span className="text-red-500">*</span>
+                  </label>
+                  <div className="flex border border-gray-200 rounded-xl overflow-hidden bg-gray-50 focus-within:ring-2 focus-within:ring-green-500 transition-all">
+                     <input 
+                      type="file" 
+                      id="fileUpload"
+                      accept=".jpg, .jpeg, .png"
+                      className="w-full text-sm text-gray-500 file:mr-4 file:py-3 file:px-4 file:border-0 file:text-sm file:font-semibold file:bg-gray-200 file:text-gray-700 hover:file:bg-gray-300 cursor-pointer"
+                      required
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1.5 ml-1"><i className="fa-solid fa-image mr-1 text-[#00a651]"></i> Hanya menerima format gambar .JPG, .JPEG, atau .PNG</p>
+                </div>
+
+                <button 
+                  type="submit" 
+                  disabled={isLoading}
+                  className={`w-full mt-6 text-white font-semibold py-4 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm ${isLoading ? 'bg-gray-400 cursor-not-allowed' : 'bg-[#00a651] hover:bg-[#008f45]'}`}
+                >
+                  {isLoading ? (
+                    <><i className="fa-solid fa-spinner fa-spin"></i> Menyimpan ke Database...</>
+                  ) : (
+                    <><i className="fa-solid fa-paper-plane"></i> Kirim Laporan</>
+                  )}
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:w-5/12 flex flex-col gap-6">
+              
+              <div className="flex gap-4">
+                {/* Kotak 1: Total Sampah */}
+                <div className="flex-1 bg-white rounded-3xl shadow-sm p-4 md:p-6 text-center border border-gray-100 flex flex-col items-center justify-center h-40 relative overflow-hidden">
+                  {isFetching && <div className="absolute inset-0 bg-white/70 flex items-center justify-center z-10"><i className="fa-solid fa-circle-notch fa-spin text-2xl text-green-500"></i></div>}
+                  <h3 className="text-[10px] md:text-xs font-bold text-gray-500 tracking-wider mb-2 uppercase">Total Sampah</h3>
+                  <div className="text-4xl md:text-5xl font-extrabold text-[#00a651] mb-2">{formatWeight(stats.total)}</div>
+                  <p className="text-[10px] md:text-xs text-gray-500 font-medium">Kg Terkumpul</p>
+                </div>
+
+                {/* Kotak 2: Total KK */}
+                <div className="flex-1 bg-white rounded-3xl shadow-sm p-4 md:p-6 text-center border border-gray-100 flex flex-col items-center justify-center h-40 relative overflow-hidden">
+                  {isFetching && <div className="absolute inset-0 bg-white/70 flex items-center justify-center z-10"><i className="fa-solid fa-circle-notch fa-spin text-2xl text-blue-500"></i></div>}
+                  <h3 className="text-[10px] md:text-xs font-bold text-gray-500 tracking-wider mb-2 uppercase">Total KK Memilah</h3>
+                  <div className="text-4xl md:text-5xl font-extrabold text-[#1e3a8a] mb-2">{stats.totalKK}</div>
+                  <p className="text-[10px] md:text-xs text-gray-500 font-medium">Rumah Tangga</p>
+                </div>
+              </div>
+
+              {/* Grid Stats */}
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 relative">
+                {isFetching && <div className="absolute inset-0 bg-white/70 flex items-center justify-center z-10 rounded-2xl"></div>}
+                
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-seedling text-lg text-[#00a651] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikKomposting)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Komposting</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-bug text-lg text-[#43a047] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikMagot)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Magot</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-droplet text-lg text-[#66bb6a] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikLosida)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Losida</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-bullseye text-lg text-[#81c784] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikBiopori)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Biopori</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-flask text-lg text-[#aed581] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikBioreaktor)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Bioreaktor</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-tree text-lg text-[#2e7d32] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.organikTeba)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Teba</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-box text-lg text-blue-500 mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.anorganik)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Anorganik</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-radiation text-lg text-[#e53935] mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.b3)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">B3</p>
+                </div>
+                <div className="bg-white rounded-2xl shadow-sm p-3 text-center border border-gray-100 flex flex-col items-center justify-center h-24">
+                  <i className="fa-solid fa-trash text-lg text-gray-500 mb-1.5"></i>
+                  <div className="text-base font-bold text-gray-800">{formatWeight(stats.residu)} <span className="text-[10px] font-normal text-gray-500">kg</span></div>
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">Residu</p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl shadow-sm p-6 border border-gray-100 flex-1 flex flex-col min-h-[300px] max-h-[500px]">
+                <div className="flex items-center gap-2 mb-4 pb-4 border-b border-gray-100">
+                  <i className="fa-solid fa-clock-rotate-left text-[#1e3a8a]"></i>
+                  <h2 className="text-lg font-bold text-[#1e3a8a]">Riwayat Laporan Warga</h2>
+                </div>
+                
+                <div className="flex-1 overflow-y-auto pr-2 relative">
+                  {isFetching ? (
+                    <div className="h-full flex flex-col items-center justify-center space-y-3">
+                      <i className="fa-solid fa-circle-notch fa-spin text-3xl text-gray-300"></i>
+                      <p className="text-gray-400 text-sm">Memuat Data dari Sheets...</p>
+                    </div>
+                  ) : feed.length === 0 ? (
+                    <div className="h-full flex items-center justify-center border-2 border-dashed border-gray-100 rounded-xl p-8">
+                      <p className="text-gray-400 text-sm font-medium">Belum ada laporan masuk.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {feed.map((item, idx) => (
+                        <div key={idx} className="bg-gray-50 rounded-xl p-3 flex gap-3 border border-gray-100 animate-fade-in relative overflow-hidden">
+                          <div className="absolute left-0 top-0 bottom-0 w-1 bg-green-500 rounded-l-xl"></div>
+                          
+                          {/* Thumbnail Foto */}
+                          <div className="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-gray-200 shadow-sm flex items-center justify-center">
+                            {item.foto ? (
+                              <a href={item.foto} target="_blank" rel="noreferrer" title="Klik untuk lihat ukuran penuh">
+                                <img src={item.foto} alt="Bukti Laporan" className="w-16 h-16 object-cover hover:scale-110 transition-transform cursor-pointer" onError={(e) => { e.target.style.display = 'none' }} />
+                              </a>
+                            ) : (
+                              <i className="fa-solid fa-image text-gray-400"></i>
+                            )}
+                          </div>
+
+                          {/* Detail Informasi */}
+                          <div className="flex-1 flex flex-col justify-center">
+                            <div className="flex justify-between items-start">
+                              <p className="text-sm font-bold text-gray-800 truncate pr-2">{item.name}</p>
+                              <span className="text-[10px] font-bold text-gray-400 bg-gray-200 px-2 py-0.5 rounded-full shrink-0">{item.time}</span>
+                            </div>
+                            <div className="flex justify-between items-center mt-1.5">
+                              <p className="text-xs font-semibold text-gray-600 bg-white px-2 py-1 rounded-md border border-gray-200 shadow-sm">{item.type}</p>
+                              <p className="text-sm font-bold text-green-600">+{formatWeight(item.weight)} kg</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
